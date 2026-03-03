@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>AOB Disk</title>
+    
+    <!-- Manifest PWA -->
+    <link rel="manifest" href="manifest.json">
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1e1e1e;
+            overflow: hidden;
+            touch-action: none; /* Important : bloquer les gestes navigateur */
+            font-family: sans-serif;
+        }
+        canvas {
+            display: block;
+            margin: auto;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // --- CONFIGURATION ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Chargement des images
+        const outerImg = new Image();
+        const innerImg = new Image();
+        
+        let imagesLoaded = 0;
+        const onImageLoad = () => {
+            imagesLoaded++;
+            if (imagesLoaded === 2) initGame();
+        };
+
+        outerImg.src = 'outer.png';
+        innerImg.src = 'inner.png';
+        outerImg.onload = onImageLoad;
+        innerImg.onload = onImageLoad;
+
+        // --- VARIABLES ---
+        let center = { x: 0, y: 0 };
+        let finalSize = 0;
+        let innerSize = 0;
+        let angle_deg = 0;
+        
+        let dragging = false;
+        
+        // Vecteurs pour la rotation (votre logique Pygame)
+        let grab_offset_vec = { x: 0, y: 0 };
+
+        // --- MATHÉMATIQUES VECTEURS ---
+        function vecSub(a, b) { return { x: a.x - b.x, y: a.y - b.y }; }
+        
+        function vecRotate(v, angle) {
+            const rad = angle * Math.PI / 180;
+            return {
+                x: v.x * Math.cos(rad) - v.y * Math.sin(rad),
+                y: v.x * Math.sin(rad) + v.y * Math.cos(rad)
+            };
+        }
+
+        // Calcul de l'angle entre deux vecteurs (sens direct)
+        function vecAngle(from, to) {
+            const cross = from.x * to.y - from.y * to.x;
+            const dot = from.x * to.x + from.y * to.y;
+            return Math.atan2(cross, dot) * (180 / Math.PI);
+        }
+
+        // --- LOGIQUE JEU ---
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initGame();
+        }
+
+        function initGame() {
+            const minDim = Math.min(canvas.width, canvas.height);
+            finalSize = minDim * 0.9;
+            innerSize = finalSize * 0.85;
+            
+            center = { x: canvas.width / 2, y: canvas.height / 2 };
+            draw();
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 1. Dessiner l'extérieur (fixe)
+            if (outerImg.complete) {
+                ctx.drawImage(outerImg, 
+                    center.x - finalSize/2, 
+                    center.y - finalSize/2, 
+                    finalSize, finalSize);
+            }
+
+            // 2. Dessiner l'intérieur (rotative)
+            if (innerImg.complete) {
+                ctx.save();
+                ctx.translate(center.x, center.y);
+                ctx.rotate(angle_deg * Math.PI / 180);
+                ctx.drawImage(innerImg, 
+                    -innerSize/2, 
+                    -innerSize/2, 
+                    innerSize, innerSize);
+                ctx.restore();
+            }
+        }
+
+        // --- GESTION TACTILE / SOURIS ---
+
+        function getPos(e) {
+            if (e.touches && e.touches.length > 0) {
+                return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+            return { x: e.clientX, y: e.clientY };
+        }
+
+        function handleStart(e) {
+            e.preventDefault();
+            const m = getPos(e);
+            
+            // --- Reproduction exacte de la logique Python ---
+            // 1. On calcule le vecteur entre le centre et la souris
+            const local = vecSub(m, center);
+            
+            // 2. On "dés-rotate" ce vecteur pour savoir où on a cliqué sur le disque
+            // Cela fixe le point d'accroche sur l'image elle-même
+            grab_offset_vec = vecRotate(local, -angle_deg);
+            
+            dragging = true;
+        }
+
+        function handleMove(e) {
+            if (!dragging) return;
+            e.preventDefault();
+            
+            const m = getPos(e);
+            const target_vec = vecSub(m, center);
+            
+            // --- Logique de rotation corrigée ---
+            // En HTML5 (Canvas), l'axe Y est inversé par rapport à Pygame.
+            // Pour que le disque suive le doigt naturellement, on calcule l'angle
+            // du vecteur cible vers le point d'accroche.
+            // Cela correspond à votre formule Python mais adaptée au sens Canvas.
+            
+            const diff = vecAngle(target_vec, grab_offset_vec);
+            
+            // On met à jour l'angle absolu
+            angle_deg += diff;
+            
+            // IMPORTANT : On doit aussi mettre à jour le vecteur d'accroche "local"
+            // pour qu'il suive la rotation, sinon le calcul suivant sera faux.
+            // C'est ce qui manquait/causait des bugs dans la version précédente.
+            grab_offset_vec = vecRotate(target_vec, -angle_deg);
+
+            draw();
+        }
+
+        function handleEnd(e) {
+            dragging = false;
+        }
+
+        // Écouteurs
+        window.addEventListener('resize', resize);
+        
+        canvas.addEventListener('mousedown', handleStart);
+        canvas.addEventListener('mousemove', handleMove);
+        canvas.addEventListener('mouseup', handleEnd);
+        canvas.addEventListener('mouseleave', handleEnd);
+        
+        canvas.addEventListener('touchstart', handleStart, { passive: false });
+        canvas.addEventListener('touchmove', handleMove, { passive: false });
+        canvas.addEventListener('touchend', handleEnd);
+
+    </script>
+</body>
+</html>
